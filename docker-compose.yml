@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  nginx:
+    image: nginx:latest
+    container_name: nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro 
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - ./html:/var/www/html
+      - ./nginx/log:/var/log/nginx
+    depends_on:
+      - php
+    networks:
+      - default
+
+  php:
+    build:
+      context: .
+      dockerfile: Dockerfile.php
+    container_name: php-fpm
+    restart: unless-stopped
+    volumes:
+      - ./html:/var/www/html
+      - ./php/conf.d/custom.ini:/usr/local/etc/php/conf.d/custom.ini:ro
+      - ./php/log:/var/log
+    depends_on:
+      - mariadb
+      - redis   
+    networks:
+      - default
+
+  mariadb:
+    image: mariadb:latest
+    container_name: mariadb
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      - "3306:3306"  
+    volumes:
+      - ./mariadb:/var/lib/mysql
+      - ./dump.sql:/docker-entrypoint-initdb.d/dump.sql
+      - ./mariadb/log:/var/log/mariadb
+      - /opt/tgn_backup:/backup
+    networks:
+      - default
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"                # опционально: доступ с хоста
+    volumes:
+      - ./redis/data:/data                        
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro 
+      - ./redis/log:/var/log/redis
+    command: redis-server /usr/local/etc/redis/redis.conf --appendonly yes
+    networks:
+      - default
+
+  certbot:
+    image: certbot/certbot:latest
+    container_name: certbot
+    restart: unless-stopped
+    volumes:
+      - ./nginx/ssl:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+      - ./html:/var/www/html 
+      - ./log:/var/log
+    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+
+networks:
+  default:
+    driver: bridge
+    enable_ipv6: false
